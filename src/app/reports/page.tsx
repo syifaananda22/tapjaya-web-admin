@@ -1830,7 +1830,7 @@ export default function ReportsPage() {
                   {bestMenus.map(
                     (item, index) => (
                       <tr
-                        key={item.id}
+                       key={`${item.id}-${index}`}
                         className="text-[10px] text-gray-700 transition hover:bg-gray-50"
                       >
                         <td className="border-b border-gray-100 px-2 py-2.5">
