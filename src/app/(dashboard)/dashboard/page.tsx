@@ -1,18 +1,21 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+
 import {
   Banknote,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
   Coins,
+  ImageOff,
 } from "lucide-react";
+
 import AdminHeader from "@/components/AdminHeader";
 import StatCard from "@/components/StatCard";
+
 import {
   CartesianGrid,
   Cell,
@@ -26,7 +29,15 @@ import {
   YAxis,
 } from "recharts";
 
-type DashboardPeriod = "7hari" | "1bulan" | "6bulan" | "1tahun";
+// =====================================
+// TYPES
+// =====================================
+
+type DashboardPeriod =
+  | "7hari"
+  | "1bulan"
+  | "6bulan"
+  | "1tahun";
 
 type RevenueItem = {
   label: string;
@@ -41,7 +52,7 @@ type CategoryItem = {
 type BestMenu = {
   id: number;
   name: string;
-  image: string;
+  image: string | null;
   sold: number;
   revenue: number;
 };
@@ -50,23 +61,26 @@ type LatestOrder = {
   id: string;
   time: string;
   menu: string;
-  image: string;
+  image: string | null;
   total: number;
   status: string;
 };
 
 type DashboardApiData = {
   period?: DashboardPeriod;
+
   dateRange?: {
     startDate: string;
     endDate: string;
   } | null;
+
   stats: {
     totalOrders: number;
     totalRevenue: number;
     completedOrders: number;
     lowStockProducts: number;
   };
+
   revenueData: RevenueItem[];
   categoryData: CategoryItem[];
   bestMenus: BestMenu[];
@@ -84,8 +98,16 @@ type DashboardViewData = {
   latestOrders: LatestOrder[];
 };
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+// =====================================
+// API CONFIGURATION
+// =====================================
+
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:5000"
+)
+  .replace(/\/+$/, "")
+  .replace(/\/api$/i, "");
 
 const periodOptions: {
   value: DashboardPeriod;
@@ -126,7 +148,9 @@ function isJwt(value: string): boolean {
 }
 
 function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") {
+    return null;
+  }
 
   const tokenKeys = [
     "authToken",
@@ -155,30 +179,38 @@ function getStoredToken(): string | null {
     try {
       for (const key of tokenKeys) {
         const rawValue = storage.getItem(key);
+
         if (!rawValue) continue;
 
-        let token = rawValue.trim().replace(/^Bearer\s+/, "");
+        let token = rawValue
+          .trim()
+          .replace(/^Bearer\s+/i, "");
 
         if (token.startsWith("{")) {
           try {
-            const parsed: unknown = JSON.parse(token);
+            const parsed: unknown =
+              JSON.parse(token);
 
             if (
               typeof parsed === "object" &&
               parsed !== null
             ) {
-              const record =
-                parsed as Record<string, unknown>;
+              const record = parsed as Record<
+                string,
+                unknown
+              >;
 
               const nestedToken =
                 record.authToken ??
                 record.accessToken ??
                 record.token;
 
-              if (typeof nestedToken === "string") {
+              if (
+                typeof nestedToken === "string"
+              ) {
                 token = nestedToken
                   .trim()
-                  .replace(/^Bearer\s+/, "");
+                  .replace(/^Bearer\s+/i, "");
               }
             }
           } catch {
@@ -186,7 +218,9 @@ function getStoredToken(): string | null {
           }
         }
 
-        if (isJwt(token)) return token;
+        if (isJwt(token)) {
+          return token;
+        }
       }
 
       for (
@@ -201,13 +235,16 @@ function getStoredToken(): string | null {
         }
 
         const rawValue = storage.getItem(key);
+
         if (!rawValue) continue;
 
         const token = rawValue
           .trim()
-          .replace(/^Bearer\s+/, "");
+          .replace(/^Bearer\s+/i, "");
 
-        if (isJwt(token)) return token;
+        if (isJwt(token)) {
+          return token;
+        }
       }
     } catch (error) {
       console.error(
@@ -229,13 +266,15 @@ function formatCurrency(value: number): string {
     style: "currency",
     currency: "IDR",
     maximumFractionDigits: 0,
-  }).format(value);
+  }).format(Number(value) || 0);
 }
 
 function formatDateLabel(value: string): string {
   if (!value) return "";
 
-  const date = new Date(`${value}T00:00:00`);
+  const date = new Date(
+    `${value}T00:00:00`
+  );
 
   if (Number.isNaN(date.getTime())) {
     return value;
@@ -265,27 +304,227 @@ function statusStyle(status: string): string {
 }
 
 // =====================================
-// PERBAIKAN GAMBAR PRODUK
+// NORMALISASI URL GAMBAR
 // =====================================
 
 function getMenuImage(
-  menuName: string,
   image: string | null | undefined
 ): string {
-  const normalizedName = menuName
+  if (!image || typeof image !== "string") {
+    return "";
+  }
+
+  const imagePath = image
+    .trim()
+    .replace(/\\/g, "/");
+
+  if (!imagePath) {
+    return "";
+  }
+
+  if (
+    imagePath.toLowerCase() === "null" ||
+    imagePath.toLowerCase() === "undefined"
+  ) {
+    return "";
+  }
+
+  // Cloudinary atau URL gambar lengkap.
+  if (/^https?:\/\//i.test(imagePath)) {
+    try {
+      const url = new URL(imagePath);
+
+      // Gambar backend lama menggunakan
+      // localhost atau 127.0.0.1.
+      if (
+        ["localhost", "127.0.0.1"].includes(
+          url.hostname
+        ) &&
+        url.pathname.startsWith("/uploads/")
+      ) {
+        return (
+          API_URL +
+          url.pathname +
+          url.search
+        );
+      }
+
+      return url.href;
+    } catch {
+      return "";
+    }
+  }
+
+  // URL tanpa protocol.
+  if (imagePath.startsWith("//")) {
+    return `https:${imagePath}`;
+  }
+
+  // Cloudinary tanpa https.
+  if (
+    imagePath.startsWith(
+      "res.cloudinary.com/"
+    )
+  ) {
+    return `https://${imagePath}`;
+  }
+
+  // Gambar pada folder uploads backend.
+  if (/^\/?uploads\//i.test(imagePath)) {
+    return `${API_URL}/${imagePath.replace(
+      /^\/+/,
+      ""
+    )}`;
+  }
+
+  // Gambar pada folder public frontend.
+  if (/^\/?public\/images\//i.test(imagePath)) {
+    return `/${imagePath.replace(
+      /^\/?public\//i,
+      ""
+    )}`;
+  }
+
+  // Gambar lokal frontend.
+  if (/^\/?images\//i.test(imagePath)) {
+    return `/${imagePath.replace(
+      /^\/+/,
+      ""
+    )}`;
+  }
+
+  // Nama file tanpa alamat folder.
+  if (
+    /^[^/]+\.(jpg|jpeg|png|webp|gif|avif)$/i.test(
+      imagePath
+    )
+  ) {
+    return `${API_URL}/uploads/products/${encodeURIComponent(
+      imagePath
+    )}`;
+  }
+
+  return "";
+}
+
+// =====================================
+// DAFTAR ALTERNATIF GAMBAR
+// =====================================
+
+function getImageCandidates(
+  menuName: string,
+  image: string | null | undefined
+): string[] {
+  const candidates: string[] = [];
+
+  const normalizedName = (menuName || "")
     .trim()
     .toLowerCase()
     .replace(/\s+/g, " ");
 
-  // Nasi Goreng OG memakai gambar lokal.
-  if (normalizedName === "nasi goreng og") {
-    return "/images/menu/nasi-goreng-og.jpg";
+  const originalImage = getMenuImage(image);
+
+  // Prioritaskan gambar dari database.
+  if (originalImage) {
+    candidates.push(originalImage);
   }
 
-  // Produk lain tetap memakai gambar API.
+  // Gambar lokal khusus Nasi Goreng OG.
+  if (normalizedName === "nasi goreng og") {
+    candidates.push(
+      "/images/menu/nasi-goreng-og.jpg"
+    );
+  }
+
+  const slug = normalizedName
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  // Alternatif gambar lokal dan backend.
+  if (slug) {
+    const extensions = [
+      "jpg",
+      "jpeg",
+      "png",
+      "webp",
+    ];
+
+    for (const extension of extensions) {
+      candidates.push(
+        `/images/menu/${slug}.${extension}`
+      );
+
+      candidates.push(
+        `${API_URL}/uploads/products/${slug}.${extension}`
+      );
+    }
+  }
+
+  return [...new Set(candidates)];
+}
+
+// =====================================
+// KOMPONEN GAMBAR MENU
+// =====================================
+
+type MenuThumbnailProps = {
+  name: string;
+  image: string | null | undefined;
+  size?: number;
+};
+
+function MenuThumbnail({
+  name,
+  image,
+  size = 34,
+}: MenuThumbnailProps) {
+  const candidates = getImageCandidates(
+    name,
+    image
+  );
+
+  const [imageIndex, setImageIndex] =
+    useState(0);
+
+  const currentImage =
+    candidates[imageIndex];
+
+  // Jika seluruh alternatif gagal,
+  // tampilkan placeholder netral.
+  if (!currentImage) {
+    return (
+      <div
+        title={`Gambar ${name} tidak tersedia`}
+        className="flex shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-400"
+        style={{
+          width: size,
+          height: size,
+        }}
+      >
+        <ImageOff size={16} />
+      </div>
+    );
+  }
+
   return (
-    image?.trim() ||
-    "/images/menu/bakmi-jaya.jpg"
+    <Image
+      key={currentImage}
+      src={currentImage}
+      alt={name || "Gambar menu"}
+      width={size}
+      height={size}
+      unoptimized
+      onError={() => {
+        setImageIndex(
+          (previous) => previous + 1
+        );
+      }}
+      className="shrink-0 rounded-lg object-cover"
+      style={{
+        width: size,
+        height: size,
+      }}
+    />
   );
 }
 
@@ -297,8 +536,11 @@ export default function DashboardPage() {
   const [period, setPeriod] =
     useState<DashboardPeriod>("1bulan");
 
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [startDate, setStartDate] =
+    useState("");
+
+  const [endDate, setEndDate] =
+    useState("");
 
   const [
     appliedStartDate,
@@ -316,12 +558,21 @@ export default function DashboardPage() {
   ] = useState(false);
 
   const [data, setData] =
-    useState<DashboardViewData>(EMPTY_DATA);
+    useState<DashboardViewData>(
+      EMPTY_DATA
+    );
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [dateError, setDateError] = useState("");
-  const [retryCount, setRetryCount] = useState(0);
+  const [loading, setLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState("");
+
+  const [dateError, setDateError] =
+    useState("");
+
+  const [retryCount, setRetryCount] =
+    useState(0);
 
   const periodLabel =
     periodOptions.find(
@@ -332,7 +583,9 @@ export default function DashboardPage() {
     appliedStartDate && appliedEndDate
       ? `${formatDateLabel(
           appliedStartDate
-        )} – ${formatDateLabel(appliedEndDate)}`
+        )} - ${formatDateLabel(
+          appliedEndDate
+        )}`
       : periodLabel;
 
   // =====================================
@@ -351,11 +604,12 @@ export default function DashboardPage() {
 
         if (!token) {
           throw new Error(
-            "Token login tidak ditemukan. Silakan login kembali melalui halaman login."
+            "Token login tidak ditemukan. Silakan login kembali."
           );
         }
 
-        const params = new URLSearchParams();
+        const params =
+          new URLSearchParams();
 
         if (
           appliedStartDate &&
@@ -396,7 +650,8 @@ export default function DashboardPage() {
             typeof result === "object" &&
             result !== null &&
             "message" in result &&
-            typeof result.message === "string"
+            typeof result.message ===
+              "string"
               ? result.message
               : `Gagal mengambil data dashboard (${response.status}).`;
 
@@ -428,30 +683,39 @@ export default function DashboardPage() {
           totalOrders: Number(
             apiData.stats.totalOrders ?? 0
           ),
+
           totalRevenue: Number(
             apiData.stats.totalRevenue ?? 0
           ),
+
           completedOrders: Number(
-            apiData.stats.completedOrders ?? 0
+            apiData.stats.completedOrders ??
+              0
           ),
+
           lowStock: Number(
-            apiData.stats.lowStockProducts ?? 0
+            apiData.stats.lowStockProducts ??
+              0
           ),
+
           chart: Array.isArray(
             apiData.revenueData
           )
             ? apiData.revenueData
             : [],
+
           categories: Array.isArray(
             apiData.categoryData
           )
             ? apiData.categoryData
             : [],
+
           bestMenus: Array.isArray(
             apiData.bestMenus
           )
             ? apiData.bestMenus
             : [],
+
           latestOrders: Array.isArray(
             apiData.latestOrders
           )
@@ -496,6 +760,7 @@ export default function DashboardPage() {
       setDateError(
         "Pilih tanggal mulai dan tanggal akhir terlebih dahulu."
       );
+
       return;
     }
 
@@ -503,6 +768,7 @@ export default function DashboardPage() {
       setDateError(
         "Tanggal mulai tidak boleh melewati tanggal akhir."
       );
+
       return;
     }
 
@@ -588,11 +854,14 @@ export default function DashboardPage() {
                 <input
                   type="date"
                   value={startDate}
-                  max={endDate || undefined}
+                  max={
+                    endDate || undefined
+                  }
                   onChange={(event) => {
                     setStartDate(
                       event.target.value
                     );
+
                     setDateError("");
                   }}
                   className="mt-1 block h-10 w-full rounded-lg border border-gray-200 bg-white px-2 text-xs text-gray-700 outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
@@ -605,11 +874,14 @@ export default function DashboardPage() {
                 <input
                   type="date"
                   value={endDate}
-                  min={startDate || undefined}
+                  min={
+                    startDate || undefined
+                  }
                   onChange={(event) => {
                     setEndDate(
                       event.target.value
                     );
+
                     setDateError("");
                   }}
                   className="mt-1 block h-10 w-full rounded-lg border border-gray-200 bg-white px-2 text-xs text-gray-700 outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
@@ -663,7 +935,9 @@ export default function DashboardPage() {
                     key={item.value}
                     type="button"
                     onClick={() =>
-                      choosePeriod(item.value)
+                      choosePeriod(
+                        item.value
+                      )
                     }
                     className={`h-10 rounded-lg border text-xs font-medium transition ${
                       active
@@ -684,7 +958,8 @@ export default function DashboardPage() {
 
       {loading && (
         <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-xs text-blue-700">
-          Memuat data dashboard dari database...
+          Memuat data dashboard dari
+          database...
         </div>
       )}
 
@@ -696,10 +971,13 @@ export default function DashboardPage() {
           className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700"
         >
           <p className="font-semibold">
-            Data dashboard belum berhasil dimuat.
+            Data dashboard belum berhasil
+            dimuat.
           </p>
 
-          <p className="mt-1">{error}</p>
+          <p className="mt-1">
+            {error}
+          </p>
 
           <button
             type="button"
@@ -831,13 +1109,17 @@ export default function DashboardPage() {
 
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 9 }}
+                    tick={{
+                      fontSize: 9,
+                    }}
                     axisLine={false}
                     tickLine={false}
                   />
 
                   <YAxis
-                    tick={{ fontSize: 8 }}
+                    tick={{
+                      fontSize: 8,
+                    }}
                     axisLine={false}
                     tickLine={false}
                     width={65}
@@ -846,7 +1128,8 @@ export default function DashboardPage() {
                     ) =>
                       value >= 1_000_000
                         ? `${(
-                            value / 1_000_000
+                            value /
+                            1_000_000
                           ).toFixed(1)}jt`
                         : `${Math.round(
                             value / 1_000
@@ -874,7 +1157,9 @@ export default function DashboardPage() {
                     dataKey="income"
                     stroke="#ef4444"
                     strokeWidth={2.5}
-                    activeDot={{ r: 6 }}
+                    activeDot={{
+                      r: 6,
+                    }}
                     dot={{
                       r: 4,
                       fill: "#ffffff",
@@ -916,7 +1201,9 @@ export default function DashboardPage() {
                 >
                   <PieChart>
                     <Pie
-                      data={data.categories}
+                      data={
+                        data.categories
+                      }
                       innerRadius={45}
                       outerRadius={70}
                       paddingAngle={2}
@@ -939,7 +1226,9 @@ export default function DashboardPage() {
                     </Pie>
 
                     <Tooltip
-                      formatter={(value) => [
+                      formatter={(
+                        value
+                      ) => [
                         `${Number(value)}%`,
                         "Persentase",
                       ]}
@@ -995,7 +1284,7 @@ export default function DashboardPage() {
 
         <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
           <h2 className="mb-4 text-[14px] font-bold text-black">
-            Menu Terlaris — {filterLabel}
+            Menu Terlaris - {filterLabel}
           </h2>
 
           <div className="overflow-x-auto">
@@ -1021,7 +1310,8 @@ export default function DashboardPage() {
               </thead>
 
               <tbody>
-                {data.bestMenus.length > 0 ? (
+                {data.bestMenus.length >
+                0 ? (
                   data.bestMenus.map(
                     (menu, index) => (
                       <tr
@@ -1034,17 +1324,15 @@ export default function DashboardPage() {
 
                         <td className="border-b border-gray-100 px-3 py-2.5">
                           <div className="flex items-center gap-3">
-                            {/* GAMBAR SUDAH DIPERBAIKI */}
-
-                            <Image
-                              src={getMenuImage(
-                                menu.name,
+                            <MenuThumbnail
+                              key={`${menu.id}-${menu.name}-${menu.image}`}
+                              name={
+                                menu.name
+                              }
+                              image={
                                 menu.image
-                              )}
-                              alt={menu.name}
-                              width={34}
-                              height={34}
-                              className="h-[34px] w-[34px] rounded-lg object-cover"
+                              }
+                              size={34}
                             />
 
                             <span className="font-medium text-gray-800">
@@ -1125,7 +1413,8 @@ export default function DashboardPage() {
               </thead>
 
               <tbody>
-                {data.latestOrders.length > 0 ? (
+                {data.latestOrders.length >
+                0 ? (
                   data.latestOrders.map(
                     (order) => (
                       <tr
@@ -1142,17 +1431,15 @@ export default function DashboardPage() {
 
                         <td className="border-b border-gray-100 px-3 py-2.5">
                           <div className="flex items-center gap-3">
-                            {/* GAMBAR SUDAH DIPERBAIKI */}
-
-                            <Image
-                              src={getMenuImage(
-                                order.menu,
+                            <MenuThumbnail
+                              key={`${order.id}-${order.menu}-${order.image}`}
+                              name={
+                                order.menu
+                              }
+                              image={
                                 order.image
-                              )}
-                              alt={order.menu}
-                              width={32}
-                              height={32}
-                              className="h-[32px] w-[32px] rounded-lg object-cover"
+                              }
+                              size={32}
                             />
 
                             <span className="font-medium text-gray-800">

@@ -16,6 +16,10 @@ import {
 import Sidebar from "@/components/Sidebar";
 import AdminHeader from "@/components/AdminHeader";
 
+// =====================================
+// TYPES
+// =====================================
+
 type OrderStatus = "Menunggu" | "Diproses" | "Siap" | "Selesai";
 
 type OrderItem = {
@@ -50,13 +54,90 @@ type ApiResponse<T> = {
   data?: T;
 };
 
+// =====================================
+// API CONFIGURATION
+// =====================================
+
 const configuredApiUrl = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:5000/api"
 ).replace(/\/+$/, "");
 
 const API_BASE_URL = configuredApiUrl.endsWith("/api")
   ? configuredApiUrl
   : `${configuredApiUrl}/api`;
+
+const IMAGE_BASE_URL = API_BASE_URL.replace(/\/api$/, "");
+
+// =====================================
+// IMAGE URL HANDLER
+// =====================================
+
+function resolveImageUrl(
+  image: string | null
+): string | null {
+  const path = image?.trim();
+
+  if (!path) {
+    return null;
+  }
+
+  // Mendukung Cloudinary dan URL eksternal.
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+
+  const normalized = `/${path.replace(/^\/+/, "")}`;
+
+  // Gambar dari penyimpanan backend.
+  if (normalized.startsWith("/uploads/")) {
+    return `${IMAGE_BASE_URL}${normalized}`;
+  }
+
+  // Gambar dari folder public frontend.
+  return normalized;
+}
+
+// =====================================
+// ORDER ITEM IMAGE
+// =====================================
+
+function OrderItemImage({
+  image,
+  name,
+}: {
+  image: string | null;
+  name: string;
+}) {
+  const src = resolveImageUrl(image);
+
+  const [failedSrc, setFailedSrc] =
+    useState<string | null>(null);
+
+  if (!src || failedSrc === src) {
+    return (
+      <div
+        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-[10px] text-gray-400"
+        title={`Gambar ${name} tidak tersedia`}
+      >
+        Menu
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={name}
+      className="h-14 w-14 shrink-0 rounded-lg object-cover"
+      onError={() => setFailedSrc(src)}
+    />
+  );
+}
+
+// =====================================
+// ORDER STATUS
+// =====================================
 
 const STATUS_STEPS: OrderStatus[] = [
   "Menunggu",
@@ -65,8 +146,14 @@ const STATUS_STEPS: OrderStatus[] = [
   "Selesai",
 ];
 
+// =====================================
+// AUTH TOKEN
+// =====================================
+
 function getAuthToken(): string | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") {
+    return null;
+  }
 
   return (
     localStorage.getItem("authToken") ||
@@ -74,20 +161,34 @@ function getAuthToken(): string | null {
   );
 }
 
-function getStatusClass(status: OrderStatus): string {
+// =====================================
+// STATUS STYLE
+// =====================================
+
+function getStatusClass(
+  status: OrderStatus
+): string {
   switch (status) {
     case "Menunggu":
       return "bg-yellow-100 text-yellow-700";
+
     case "Diproses":
       return "bg-blue-100 text-blue-700";
+
     case "Siap":
       return "bg-emerald-100 text-emerald-700";
+
     case "Selesai":
       return "bg-green-100 text-green-700";
+
     default:
       return "bg-gray-100 text-gray-700";
   }
 }
+
+// =====================================
+// FORMAT CURRENCY
+// =====================================
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat("id-ID", {
@@ -97,12 +198,22 @@ function formatCurrency(value: number): string {
   }).format(Number(value) || 0);
 }
 
+// =====================================
+// FORMAT ORDER DATE
+// =====================================
+
 function formatOrderDate(value: string): string {
-  if (!value) return "-";
+  if (!value) {
+    return "-";
+  }
 
-  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+  const date = new Date(
+    `${value.slice(0, 10)}T00:00:00`
+  );
 
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
 
   return new Intl.DateTimeFormat("id-ID", {
     day: "numeric",
@@ -111,33 +222,52 @@ function formatOrderDate(value: string): string {
   }).format(date);
 }
 
+// =====================================
+// API RESPONSE HANDLER
+// =====================================
+
 async function readResponse<T>(
   response: Response
 ): Promise<ApiResponse<T>> {
-  const result = await response.json().catch(() => null);
+  const result = await response
+    .json()
+    .catch(() => null);
 
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
+    if (
+      response.status === 401 ||
+      response.status === 403
+    ) {
       throw new Error(
         result?.message ||
-        "Sesi login tidak valid. Silakan login kembali."
+          "Sesi login tidak valid. Silakan login kembali."
       );
     }
 
     throw new Error(
-      result?.message || `Permintaan gagal (${response.status}).`
+      result?.message ||
+        `Permintaan gagal (${response.status}).`
     );
   }
 
   return result as ApiResponse<T>;
 }
 
+// =====================================
+// ORDER DETAIL PAGE
+// =====================================
+
 export default function OrderDetailPage() {
   const params = useParams();
-  const rawId = params.id;
-  const orderIdentifier = Array.isArray(rawId) ? rawId[0] : rawId;
 
-  const [order, setOrder] = useState<OrderDetail | null>(null);
+  const rawId = params.id;
+
+  const orderIdentifier = Array.isArray(rawId)
+    ? rawId[0]
+    : rawId;
+
+  const [order, setOrder] =
+    useState<OrderDetail | null>(null);
 
   const [status, setStatus] =
     useState<OrderStatus>("Menunggu");
@@ -145,13 +275,27 @@ export default function OrderDetailPage() {
   const [savedStatus, setSavedStatus] =
     useState<OrderStatus>("Menunggu");
 
-  const [adminNote, setAdminNote] = useState("");
-  const [savedNote, setSavedNote] = useState("");
+  const [adminNote, setAdminNote] =
+    useState("");
 
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [savedNote, setSavedNote] =
+    useState("");
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [saving, setSaving] =
+    useState(false);
+
+  const [error, setError] =
+    useState("");
+
+  const [success, setSuccess] =
+    useState("");
+
+  // =====================================
+  // LOAD ORDER DETAIL
+  // =====================================
 
   const loadOrder = useCallback(async () => {
     if (!orderIdentifier) {
@@ -174,7 +318,9 @@ export default function OrderDetailPage() {
       }
 
       const response = await fetch(
-        `${API_BASE_URL}/orders/${encodeURIComponent(orderIdentifier)}`,
+        `${API_BASE_URL}/orders/${encodeURIComponent(
+          orderIdentifier
+        )}`,
         {
           method: "GET",
           headers: {
@@ -184,11 +330,17 @@ export default function OrderDetailPage() {
         }
       );
 
-      const result = await readResponse<OrderDetail>(response);
+      const result =
+        await readResponse<OrderDetail>(
+          response
+        );
+
       const data = result.data;
 
       if (!data) {
-        throw new Error("Data detail pesanan tidak ditemukan.");
+        throw new Error(
+          "Data detail pesanan tidak ditemukan."
+        );
       }
 
       setOrder(data);
@@ -212,10 +364,17 @@ export default function OrderDetailPage() {
   }, [loadOrder]);
 
   const hasChanges =
-    status !== savedStatus || adminNote !== savedNote;
+    status !== savedStatus ||
+    adminNote !== savedNote;
+
+  // =====================================
+  // UPDATE ORDER STATUS
+  // =====================================
 
   async function handleUpdateStatus() {
-    if (!order || !hasChanges || saving) return;
+    if (!order || !hasChanges || saving) {
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -231,7 +390,9 @@ export default function OrderDetailPage() {
       }
 
       const response = await fetch(
-        `${API_BASE_URL}/orders/${encodeURIComponent(order.orderNumber)}/status`,
+        `${API_BASE_URL}/orders/${encodeURIComponent(
+          order.orderNumber
+        )}/status`,
         {
           method: "PATCH",
           headers: {
@@ -245,7 +406,11 @@ export default function OrderDetailPage() {
         }
       );
 
-      const result = await readResponse<OrderDetail>(response);
+      const result =
+        await readResponse<OrderDetail>(
+          response
+        );
+
       const updatedOrder = result.data;
 
       if (!updatedOrder) {
@@ -257,11 +422,18 @@ export default function OrderDetailPage() {
       setOrder(updatedOrder);
       setStatus(updatedOrder.status);
       setSavedStatus(updatedOrder.status);
-      setAdminNote(updatedOrder.adminNote ?? "");
-      setSavedNote(updatedOrder.adminNote ?? "");
+
+      setAdminNote(
+        updatedOrder.adminNote ?? ""
+      );
+
+      setSavedNote(
+        updatedOrder.adminNote ?? ""
+      );
 
       setSuccess(
-        result.message || "Status pesanan berhasil diperbarui."
+        result.message ||
+          "Status pesanan berhasil diperbarui."
       );
     } catch (err) {
       setError(
@@ -274,6 +446,10 @@ export default function OrderDetailPage() {
     }
   }
 
+  // =====================================
+  // CANCEL CHANGES
+  // =====================================
+
   function handleCancel() {
     setStatus(savedStatus);
     setAdminNote(savedNote);
@@ -281,8 +457,15 @@ export default function OrderDetailPage() {
     setSuccess("");
   }
 
-  const currentIndex = STATUS_STEPS.indexOf(status);
-  const savedIndex = STATUS_STEPS.indexOf(savedStatus);
+  const currentIndex =
+    STATUS_STEPS.indexOf(status);
+
+  const savedIndex =
+    STATUS_STEPS.indexOf(savedStatus);
+
+  // =====================================
+  // PAGE RENDER
+  // =====================================
 
   return (
     <main className="flex min-h-screen bg-[#f5f5f5]">
@@ -297,6 +480,8 @@ export default function OrderDetailPage() {
           />
         </div>
 
+        {/* LOADING */}
+
         {loading && (
           <div className="flex min-h-[300px] items-center justify-center rounded-xl bg-white">
             <div className="flex items-center gap-3 text-sm text-gray-500">
@@ -304,10 +489,13 @@ export default function OrderDetailPage() {
                 className="animate-spin"
                 size={20}
               />
+
               Memuat detail pesanan...
             </div>
           </div>
         )}
+
+        {/* ERROR */}
 
         {!loading && error && !order && (
           <div className="rounded-xl border border-red-200 bg-red-50 p-5">
@@ -322,14 +510,19 @@ export default function OrderDetailPage() {
                   Detail pesanan gagal dimuat
                 </h2>
 
-                <p className="mt-2 text-sm">{error}</p>
+                <p className="mt-2 text-sm">
+                  {error}
+                </p>
 
                 <button
                   type="button"
-                  onClick={() => void loadOrder()}
+                  onClick={() =>
+                    void loadOrder()
+                  }
                   className="mt-4 inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
                 >
                   <RefreshCw size={15} />
+
                   Coba Lagi
                 </button>
               </div>
@@ -337,8 +530,12 @@ export default function OrderDetailPage() {
           </div>
         )}
 
+        {/* ORDER CONTENT */}
+
         {!loading && order && (
           <>
+            {/* ORDER HEADER */}
+
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
               <div>
                 <p className="text-xs text-gray-500">
@@ -350,19 +547,28 @@ export default function OrderDetailPage() {
                 </h2>
 
                 <p className="mt-1 text-xs text-gray-500">
-                  {formatOrderDate(order.date)} · {order.time}
+                  {formatOrderDate(order.date)}
+                  {" · "}
+                  {order.time}
                 </p>
               </div>
 
               <span
-                className={`rounded-full px-4 py-2 text-xs font-semibold ${getStatusClass(savedStatus)}`}
+                className={`rounded-full px-4 py-2 text-xs font-semibold ${getStatusClass(
+                  savedStatus
+                )}`}
               >
                 {savedStatus}
               </span>
             </div>
 
+            {/* MAIN GRID */}
+
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.5fr_0.9fr]">
               <div className="space-y-4">
+
+                {/* ORDER INFORMATION */}
+
                 <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
                   <h2 className="mb-5 text-sm font-bold">
                     Informasi Pesanan
@@ -372,6 +578,7 @@ export default function OrderDetailPage() {
                     <span className="text-gray-500">
                       No. Pesanan
                     </span>
+
                     <span className="font-semibold">
                       #{order.orderNumber}
                     </span>
@@ -379,13 +586,18 @@ export default function OrderDetailPage() {
                     <span className="text-gray-500">
                       Waktu Pesanan
                     </span>
+
                     <span>
-                      {formatOrderDate(order.date)}, {order.time}
+                      {formatOrderDate(
+                        order.date
+                      )}
+                      , {order.time}
                     </span>
 
                     <span className="text-gray-500">
                       Pelanggan
                     </span>
+
                     <span className="font-semibold">
                       {order.customerName}
                     </span>
@@ -393,19 +605,28 @@ export default function OrderDetailPage() {
                     <span className="text-gray-500">
                       Tipe Pesanan
                     </span>
-                    <span>{order.orderType}</span>
+
+                    <span>
+                      {order.orderType}
+                    </span>
 
                     <span className="text-gray-500">
                       No. Meja
                     </span>
-                    <span>{order.tableNumber ?? "-"}</span>
+
+                    <span>
+                      {order.tableNumber ?? "-"}
+                    </span>
 
                     <span className="text-gray-500">
                       Status Tersimpan
                     </span>
+
                     <span>
                       <span
-                        className={`inline-flex rounded-full px-3 py-1 text-[10px] font-semibold ${getStatusClass(savedStatus)}`}
+                        className={`inline-flex rounded-full px-3 py-1 text-[10px] font-semibold ${getStatusClass(
+                          savedStatus
+                        )}`}
                       >
                         {savedStatus}
                       </span>
@@ -414,11 +635,14 @@ export default function OrderDetailPage() {
                     <span className="text-gray-500">
                       Catatan Pelanggan
                     </span>
+
                     <span className="break-words">
                       {order.customerNote || "-"}
                     </span>
                   </div>
                 </div>
+
+                {/* ORDER MENU LIST */}
 
                 <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
                   <h2 className="mb-5 text-sm font-bold">
@@ -433,17 +657,13 @@ export default function OrderDetailPage() {
                           className="flex items-center justify-between gap-3 border-b border-gray-100 pb-4 last:border-0 last:pb-0"
                         >
                           <div className="flex min-w-0 items-center gap-3">
-                            {item.image ? (
-                              <img
-                                src={item.image}
-                                alt={item.name}
-                                className="h-14 w-14 shrink-0 rounded-lg object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-[10px] text-gray-400">
-                                Menu
-                              </div>
-                            )}
+
+                            {/* IMAGE FIX */}
+
+                            <OrderItemImage
+                              image={item.image}
+                              name={item.name}
+                            />
 
                             <div className="min-w-0">
                               <p className="break-words text-xs font-semibold">
@@ -451,35 +671,52 @@ export default function OrderDetailPage() {
                               </p>
 
                               <p className="mt-1 text-[11px] text-gray-500">
-                                {formatCurrency(item.price)}
+                                {formatCurrency(
+                                  item.price
+                                )}
                               </p>
 
                               <p className="mt-1 text-[11px] text-gray-500">
-                                Jumlah: {item.quantity}
+                                Jumlah:{" "}
+                                {item.quantity}
                               </p>
                             </div>
                           </div>
 
                           <span className="shrink-0 text-xs font-semibold">
-                            {formatCurrency(item.subtotal)}
+                            {formatCurrency(
+                              item.subtotal
+                            )}
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
                     <p className="text-xs text-gray-500">
-                      Belum ada detail menu pada pesanan ini.
+                      Belum ada detail menu pada
+                      pesanan ini.
                     </p>
                   )}
 
+                  {/* ORDER TOTAL */}
+
                   <div className="mt-5 border-t border-gray-100 pt-4">
                     <div className="flex justify-between text-sm font-bold">
-                      <span>Total Pesanan</span>
-                      <span>{formatCurrency(order.total)}</span>
+                      <span>
+                        Total Pesanan
+                      </span>
+
+                      <span>
+                        {formatCurrency(
+                          order.total
+                        )}
+                      </span>
                     </div>
                   </div>
                 </div>
               </div>
+
+              {/* UPDATE STATUS PANEL */}
 
               <div className="h-fit rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -489,110 +726,141 @@ export default function OrderDetailPage() {
                     </h2>
 
                     <p className="mt-1 text-xs text-gray-400">
-                      Pilih status, lalu simpan perubahan.
+                      Pilih status, lalu simpan
+                      perubahan.
                     </p>
                   </div>
 
                   <span
-                    className={`rounded-full px-3 py-1 text-[10px] font-semibold ${getStatusClass(savedStatus)}`}
+                    className={`rounded-full px-3 py-1 text-[10px] font-semibold ${getStatusClass(
+                      savedStatus
+                    )}`}
                   >
                     {savedStatus}
                   </span>
                 </div>
 
-                <div className="mt-6">
-                  {STATUS_STEPS.map((item, index) => {
-                    const isCurrent = index === currentIndex;
-                    const isDone = index < currentIndex;
-                    const isSaved = item === savedStatus;
+                {/* STATUS TIMELINE */}
 
-                    return (
-                      <button
-                        type="button"
-                        key={item}
-                        disabled={saving}
-                        onClick={() => {
-                          setStatus(item);
-                          setError("");
-                          setSuccess("");
-                        }}
-                        className="group relative flex w-full items-start gap-4 pb-6 text-left last:pb-0 disabled:cursor-not-allowed"
-                      >
-                        <div className="relative flex flex-col items-center">
-                          <div
-                            className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full border-4 transition ${isCurrent
-                                ? "scale-105 border-red-500 bg-white"
-                                : isDone
-                                  ? "border-red-500 bg-red-500"
-                                  : "border-gray-300 bg-white group-hover:border-red-300"
+                <div className="mt-6">
+                  {STATUS_STEPS.map(
+                    (item, index) => {
+                      const isCurrent =
+                        index === currentIndex;
+
+                      const isDone =
+                        index < currentIndex;
+
+                      const isSaved =
+                        item === savedStatus;
+
+                      return (
+                        <button
+                          type="button"
+                          key={item}
+                          disabled={saving}
+                          onClick={() => {
+                            setStatus(item);
+                            setError("");
+                            setSuccess("");
+                          }}
+                          className="group relative flex w-full items-start gap-4 pb-6 text-left last:pb-0 disabled:cursor-not-allowed"
+                        >
+                          <div className="relative flex flex-col items-center">
+                            <div
+                              className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full border-4 transition ${
+                                isCurrent
+                                  ? "scale-105 border-red-500 bg-white"
+                                  : isDone
+                                    ? "border-red-500 bg-red-500"
+                                    : "border-gray-300 bg-white group-hover:border-red-300"
                               }`}
-                          >
-                            {isDone && (
-                              <Check
-                                size={16}
-                                strokeWidth={3}
-                                className="text-white"
+                            >
+                              {isDone && (
+                                <Check
+                                  size={16}
+                                  strokeWidth={3}
+                                  className="text-white"
+                                />
+                              )}
+
+                              {isCurrent && (
+                                <div className="h-3 w-3 rounded-full bg-red-500" />
+                              )}
+                            </div>
+
+                            {index <
+                              STATUS_STEPS.length -
+                                1 && (
+                              <div
+                                className={`absolute top-9 h-[42px] w-[3px] ${
+                                  index <
+                                  currentIndex
+                                    ? "bg-red-400"
+                                    : "bg-gray-300"
+                                }`}
                               />
                             )}
-
-                            {isCurrent && (
-                              <div className="h-3 w-3 rounded-full bg-red-500" />
-                            )}
                           </div>
 
-                          {index < STATUS_STEPS.length - 1 && (
-                            <div
-                              className={`absolute top-9 h-[42px] w-[3px] ${index < currentIndex
-                                  ? "bg-red-400"
-                                  : "bg-gray-300"
+                          <div className="pt-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p
+                                className={`text-xs font-semibold ${
+                                  isCurrent
+                                    ? "text-red-500"
+                                    : "text-gray-800"
                                 }`}
-                            />
-                          )}
-                        </div>
+                              >
+                                {item}
+                              </p>
 
-                        <div className="pt-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p
-                              className={`text-xs font-semibold ${isCurrent
-                                  ? "text-red-500"
-                                  : "text-gray-800"
-                                }`}
-                            >
-                              {item}
+                              {isSaved && (
+                                <span className="rounded-full bg-green-50 px-2 py-0.5 text-[9px] font-semibold text-green-600">
+                                  Status tersimpan
+                                </span>
+                              )}
+
+                              {isCurrent &&
+                                !isSaved && (
+                                  <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[9px] font-semibold text-orange-600">
+                                    Belum disimpan
+                                  </span>
+                                )}
+                            </div>
+
+                            <p className="mt-1 text-[10px] text-gray-400">
+                              {item ===
+                                "Menunggu" &&
+                                "Pesanan masuk dan menunggu diproses."}
+
+                              {item ===
+                                "Diproses" &&
+                                "Pesanan sedang disiapkan."}
+
+                              {item === "Siap" &&
+                                "Pesanan siap disajikan atau diambil."}
+
+                              {item ===
+                                "Selesai" &&
+                                "Pesanan telah selesai."}
                             </p>
-
-                            {isSaved && (
-                              <span className="rounded-full bg-green-50 px-2 py-0.5 text-[9px] font-semibold text-green-600">
-                                Status tersimpan
-                              </span>
-                            )}
-
-                            {isCurrent && !isSaved && (
-                              <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[9px] font-semibold text-orange-600">
-                                Belum disimpan
-                              </span>
-                            )}
                           </div>
-
-                          <p className="mt-1 text-[10px] text-gray-400">
-                            {item === "Menunggu" &&
-                              "Pesanan masuk dan menunggu diproses."}
-                            {item === "Diproses" &&
-                              "Pesanan sedang disiapkan."}
-                            {item === "Siap" &&
-                              "Pesanan siap disajikan atau diambil."}
-                            {item === "Selesai" &&
-                              "Pesanan telah selesai."}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
+                        </button>
+                      );
+                    }
+                  )}
                 </div>
+
+                {/* SELECTED STATUS */}
 
                 <div className="mt-5 rounded-lg border border-gray-100 bg-gray-50 px-4 py-3">
                   <div className="flex items-center gap-2">
-                    <Clock3 size={15} className="text-gray-500" />
+                    <Clock3
+                      size={15}
+                      className="text-gray-500"
+                    />
+
                     <p className="text-xs text-gray-500">
                       Status yang dipilih
                     </p>
@@ -604,10 +872,13 @@ export default function OrderDetailPage() {
 
                   {status !== savedStatus && (
                     <p className="mt-1 text-[10px] text-orange-600">
-                      Perubahan belum tersimpan ke database.
+                      Perubahan belum tersimpan
+                      ke database.
                     </p>
                   )}
                 </div>
+
+                {/* ADMIN NOTE */}
 
                 <div className="mt-5">
                   <label
@@ -615,6 +886,7 @@ export default function OrderDetailPage() {
                     className="mb-2 block text-xs font-semibold"
                   >
                     Catatan Admin{" "}
+
                     <span className="font-normal text-gray-400">
                       (Opsional)
                     </span>
@@ -626,20 +898,26 @@ export default function OrderDetailPage() {
                     maxLength={1000}
                     disabled={saving}
                     onChange={(event) => {
-                      setAdminNote(event.target.value);
+                      setAdminNote(
+                        event.target.value
+                      );
+
                       setError("");
                       setSuccess("");
                     }}
                     placeholder="Masukkan catatan admin..."
-                    className="h-28 w-full resize-y rounded-lg border border-gray-200 p-3 text-xs outline-none transition placeholder:text-gray-400 focus:border-red-400 disabled:bg-gray-50"
+                    className="h-28 w-full resize-y rounded-lg border border-gray-200 p-3 text-xs text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-red-400 disabled:bg-gray-50"
                   />
 
                   <div className="mt-1 flex justify-end">
                     <span className="text-[10px] text-gray-400">
-                      {adminNote.length}/1000 karakter
+                      {adminNote.length}/1000
+                      karakter
                     </span>
                   </div>
                 </div>
+
+                {/* ERROR MESSAGE */}
 
                 {error && (
                   <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-100 bg-red-50 px-3 py-3 text-red-600">
@@ -647,9 +925,14 @@ export default function OrderDetailPage() {
                       size={16}
                       className="mt-0.5 shrink-0"
                     />
-                    <p className="text-xs">{error}</p>
+
+                    <p className="text-xs">
+                      {error}
+                    </p>
                   </div>
                 )}
+
+                {/* SUCCESS MESSAGE */}
 
                 {success && (
                   <div className="mt-4 flex items-start gap-2 rounded-lg border border-green-100 bg-green-50 px-3 py-3 text-green-700">
@@ -657,25 +940,36 @@ export default function OrderDetailPage() {
                       size={16}
                       className="mt-0.5 shrink-0"
                     />
+
                     <div>
                       <p className="text-xs font-semibold">
-                        Perubahan berhasil disimpan.
+                        Perubahan berhasil
+                        disimpan.
                       </p>
+
                       <p className="mt-1 text-[11px]">
-                        Status pesanan sekarang: {savedStatus}.
+                        Status pesanan sekarang:{" "}
+                        {savedStatus}.
                       </p>
                     </div>
                   </div>
                 )}
 
+                {/* SAVE BUTTON */}
+
                 <button
                   type="button"
-                  onClick={() => void handleUpdateStatus()}
-                  disabled={!hasChanges || saving}
-                  className={`mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-xs font-semibold text-white transition ${hasChanges && !saving
+                  onClick={() =>
+                    void handleUpdateStatus()
+                  }
+                  disabled={
+                    !hasChanges || saving
+                  }
+                  className={`mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-xs font-semibold text-white transition ${
+                    hasChanges && !saving
                       ? "bg-[#e63131] hover:bg-[#ca2929]"
                       : "cursor-not-allowed bg-red-300"
-                    }`}
+                  }`}
                 >
                   {saving ? (
                     <LoaderCircle
@@ -686,18 +980,27 @@ export default function OrderDetailPage() {
                     <Save size={16} />
                   )}
 
-                  {saving ? "Menyimpan..." : "Simpan Perubahan"}
+                  {saving
+                    ? "Menyimpan..."
+                    : "Simpan Perubahan"}
                 </button>
+
+                {/* CANCEL BUTTON */}
 
                 <button
                   type="button"
                   onClick={handleCancel}
-                  disabled={!hasChanges || saving}
+                  disabled={
+                    !hasChanges || saving
+                  }
                   className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-300"
                 >
                   <X size={15} />
+
                   Batalkan
                 </button>
+
+                {/* ORDER PROGRESS */}
 
                 <div className="mt-5 border-t border-gray-100 pt-4">
                   <div className="mb-2 flex items-center justify-between">
@@ -707,7 +1010,9 @@ export default function OrderDetailPage() {
 
                     <span className="text-[10px] font-semibold text-red-500">
                       {Math.round(
-                        ((savedIndex + 1) / STATUS_STEPS.length) * 100
+                        ((savedIndex + 1) /
+                          STATUS_STEPS.length) *
+                          100
                       )}
                       %
                     </span>
@@ -717,8 +1022,11 @@ export default function OrderDetailPage() {
                     <div
                       className="h-full rounded-full bg-red-500 transition-all duration-300"
                       style={{
-                        width: `${((savedIndex + 1) / STATUS_STEPS.length) * 100
-                          }%`,
+                        width: `${
+                          ((savedIndex + 1) /
+                            STATUS_STEPS.length) *
+                          100
+                        }%`,
                       }}
                     />
                   </div>
